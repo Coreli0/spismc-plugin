@@ -1,0 +1,1 @@
+# spismc-plugin
