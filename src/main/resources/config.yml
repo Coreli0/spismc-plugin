@@ -1,0 +1,31 @@
+# SpisMC: nagrody za głosy na https://spismc.pl
+# Po zmianach wpisz /spismc reload, a na proxy /spismcproxy reload.
+
+# true: serwer stoi za proxy (Velocity, BungeeCord), a ten sam plugin jest też na proxy.
+proxy_mode: false
+# Określa, czy użytkownik może odebrać nagrodę tylko raz na całym proxy, czy na każdym serwerze osobno.
+# Liczy się wartość z pliku na proxy.
+one_reward_on_proxy: true
+# Placeholdery %spismc_votes%, %spismc_voted%, %spismc_next%. Potrzebny plugin PlaceholderAPI.
+plugin_placeholders: false
+
+# Teksty obsługują MiniMessage (https://docs.papermc.io/adventure/minimessage/format/) i kody &a.
+# %h, %m, %s to godziny, minuty i sekundy, a %link% to adres głosowania.
+messages:
+  prefix: "SpisMC » "
+  redeemed: "Odebrano nagrode za głos na SpisMC!"
+  already_redeemed: "Odebrałeś już dziś nagrode za głosy, następną możesz odebrac za: %hgodz. %mmin. %ss."
+  not_voted: "Nie masz głosu do odebrania. Zagłosuj tutaj: <click:open_url:'%link%'><u>%link%</u></click>"
+  error: "Wystąpił błąd podczas pobierania informacji z API"
+  reload: "Przeładowano w %s"
+
+# Komendy po myślniku, które mają się wykonać, gdy gracz odbierze nagrodę. %player% to jego nick.
+rewards:
+  - "give %player% diamond 1"
+# true: komendy wykonuje konsola, z pełnymi uprawnieniami. false: wykonuje je sam gracz.
+use_as_op: true
+
+# Nie używać! ------
+debug: false
+# Określa, czy łączyć się z serwerem lokalnym, czy normalnie z api.spismc.pl
+dev: false

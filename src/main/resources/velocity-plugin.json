@@ -1,0 +1,9 @@
+{
+  "id": "spismc",
+  "name": "SpisMC",
+  "version": "${project.version}",
+  "description": "Nagrody za głosy na spismc.pl",
+  "authors": ["SpisMC"],
+  "url": "https://spismc.pl",
+  "main": "pl.spismc.plugin.velocity.VelocityPlugin"
+}

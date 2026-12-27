@@ -1,0 +1,5 @@
+name: SpisMC
+version: ${project.version}
+author: SpisMC
+main: pl.spismc.plugin.bungee.BungeePlugin
+description: Nagrody za głosy na spismc.pl

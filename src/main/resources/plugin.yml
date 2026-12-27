@@ -1,0 +1,17 @@
+name: SpisMC
+version: ${project.version}
+author: SpisMC
+main: pl.spismc.plugin.bukkit.BukkitPlugin
+description: Nagrody za głosy na spismc.pl
+website: https://spismc.pl
+api-version: "1.13"
+folia-supported: true
+softdepend: [PlaceholderAPI]
+commands:
+  spismc:
+    description: Odbierz nagrodę za głos na SpisMC
+    usage: /spismc zaglosuj
+permissions:
+  spismc.admin:
+    description: Pozwala na /spismc reload i /spismc weryfikuj
+    default: op
