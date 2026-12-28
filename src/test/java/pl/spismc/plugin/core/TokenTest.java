@@ -14,19 +14,20 @@ class TokenTest {
     Path dir;
 
     @Test
-    void proofMatchesTheSite() { // przykład z umowy z serwerem strony
-        Token t = new Token("spismc_AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA");
-        assertEquals("SpisMC-a4644c18dac79acdb05a96abba2141f3", t.proof(6000000L * 300));
-        assertEquals("SpisMC-a4644c18dac79acdb05a96abba2141f3", t.proof(6000000L * 300 + 299));
-        assertNotEquals("SpisMC-a4644c18dac79acdb05a96abba2141f3", t.proof(6000000L * 300 + 300));
-    }
-
-    @Test
     void createdTokenIsReadBack() throws IOException {
         assertNull(Token.read(dir));
         Token t = Token.create(dir);
         assertTrue(t.value.matches("spismc_[A-Za-z0-9_-]{43}"));
         assertEquals(t.value, Token.read(dir).value);
+    }
+
+    @Test
+    void serverKeyComesFromTheTokenAndHidesIt() throws IOException {
+        Token t = Token.create(dir);
+        assertEquals(t.serverKey(), Token.read(dir).serverKey());
+        assertTrue(t.serverKey().length() >= 32);
+        assertNotEquals(t.serverKey(), Token.create(dir).serverKey());
+        assertFalse(t.serverKey().contains(t.value) || t.value.contains(t.serverKey()));
     }
 
     @Test

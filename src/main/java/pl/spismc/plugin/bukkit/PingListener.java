@@ -9,7 +9,7 @@ import pl.spismc.plugin.core.Core;
 import java.lang.reflect.Method;
 import java.net.InetSocketAddress;
 
-/** Odpowiada stronie dowodem w MOTD. Zwykły gracz widzi MOTD bez zmian. */
+/** Odczytuje port z powitania. Samej odpowiedzi na ping nie zmienia. */
 final class PingListener implements Listener {
     private static final int UNKNOWN = -1;
 
@@ -23,17 +23,16 @@ final class PingListener implements Listener {
         client = find("com.destroystokyo.paper.event.server.PaperServerListPingEvent", "getClient");
         virtualHost = find("com.destroystokyo.paper.network.NetworkClient", "getVirtualHost");
         hostname = find(ServerListPingEvent.class.getName(), "getHostname");
-        if ((client == null || virtualHost == null) && hostname == null) {
-            core.pingWithoutPort();
-        }
     }
 
-    @EventHandler(priority = EventPriority.HIGHEST)
+    /** Czy ten silnik w ogóle podaje port. */
+    boolean works() {
+        return (client != null && virtualHost != null) || hostname != null;
+    }
+
+    @EventHandler(priority = EventPriority.LOWEST)
     public void onPing(ServerListPingEvent event) {
-        String proof = core.proof(port(event));
-        if (proof != null) {
-            event.setMotd(proof);
-        }
+        core.ping(port(event));
     }
 
     private int port(ServerListPingEvent event) {
@@ -45,8 +44,8 @@ final class PingListener implements Listener {
                 }
             }
             if (hostname != null) {
-                String host = (String) hostname.invoke(event);
-                return host != null && host.endsWith(":0") ? 0 : UNKNOWN;
+                String host = (String) hostname.invoke(event); // "adres:port"
+                return host == null ? UNKNOWN : Integer.parseInt(host.substring(host.lastIndexOf(':') + 1));
             }
         } catch (ReflectiveOperationException | RuntimeException e) {
             // traktujemy jak zwykły ping

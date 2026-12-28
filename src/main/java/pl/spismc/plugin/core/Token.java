@@ -1,14 +1,11 @@
 package pl.spismc.plugin.core;
 
-import javax.crypto.Mac;
-import javax.crypto.spec.SecretKeySpec;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.nio.file.attribute.PosixFilePermissions;
-import java.security.GeneralSecurityException;
 import java.security.SecureRandom;
 import java.util.Base64;
 import java.util.regex.Pattern;
@@ -17,10 +14,8 @@ import java.util.regex.Pattern;
 final class Token {
     static final String FILE = "token.txt";
     private static final Pattern FORMAT = Pattern.compile("spismc_[A-Za-z0-9_-]{43}");
-    private static final long WINDOW = 300;
 
     final String value;
-    private volatile Proof last;
 
     Token(String value) {
         this.value = value;
@@ -47,53 +42,27 @@ final class Token {
         byte[] secret = new byte[32];
         new SecureRandom().nextBytes(secret);
         String value = "spismc_" + Base64.getUrlEncoder().withoutPadding().encodeToString(secret);
-        Files.createDirectories(dir);
-        Path file = dir.resolve(FILE);
-        Files.deleteIfExists(file); // pusty plik
+        saveSecret(dir.resolve(FILE), value);
+        return new Token(value);
+    }
+
+    /**
+     * Klucz, którym proxy podpisuje odpowiedzi dla swoich serwerów. Wynika z tokenu, więc nie wymaga
+     * osobnego pliku, a tokenu nie da się z niego odczytać.
+     */
+    String serverKey() {
+        return Base64.getUrlEncoder().withoutPadding().encodeToString(Wire.sign("klucz serwerów za proxy".getBytes(StandardCharsets.UTF_8), value));
+    }
+
+    /** Zapisuje plik, który na Linuksie może odczytać tylko konto serwera. */
+    static void saveSecret(Path file, String value) throws IOException {
+        Files.createDirectories(file.getParent());
+        Files.deleteIfExists(file);
         try {
             Files.createFile(file, PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rw-------")));
         } catch (UnsupportedOperationException windows) {
             Files.createFile(file);
         }
         Files.write(file, value.getBytes(StandardCharsets.UTF_8), StandardOpenOption.WRITE);
-        return new Token(value);
-    }
-
-    /**
-     * Dowód, że ten serwer zna token, do pokazania w MOTD. Zmienia się co 5 minut
-     * i nie da się z niego odczytać tokenu.
-     */
-    String proof(long unixSeconds) {
-        long window = Math.floorDiv(unixSeconds, WINDOW);
-        Proof p = last;
-        if (p == null || p.window != window) {
-            last = p = new Proof(window, "SpisMC-" + sign("spismc-verify:" + window));
-        }
-        return p.text;
-    }
-
-    private String sign(String text) {
-        try {
-            Mac mac = Mac.getInstance("HmacSHA256");
-            mac.init(new SecretKeySpec(value.getBytes(StandardCharsets.UTF_8), "HmacSHA256"));
-            byte[] full = mac.doFinal(text.getBytes(StandardCharsets.UTF_8));
-            StringBuilder hex = new StringBuilder(32);
-            for (int i = 0; i < 16; i++) {
-                hex.append(Character.forDigit(full[i] >> 4 & 15, 16)).append(Character.forDigit(full[i] & 15, 16));
-            }
-            return hex.toString();
-        } catch (GeneralSecurityException e) {
-            throw new IllegalStateException(e); // każda Java ma HmacSHA256
-        }
-    }
-
-    private static final class Proof {
-        final long window;
-        final String text;
-
-        Proof(long window, String text) {
-            this.window = window;
-            this.text = text;
-        }
     }
 }

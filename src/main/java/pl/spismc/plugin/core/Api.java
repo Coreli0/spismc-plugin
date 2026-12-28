@@ -1,5 +1,6 @@
 package pl.spismc.plugin.core;
 
+import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParseException;
 import com.google.gson.JsonParser;
@@ -11,6 +12,7 @@ import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
+import java.util.Collection;
 
 /**
  * Klient API SpisMC. Używa tylko tego, co jest w każdej Javie od 8 w górę.
@@ -40,7 +42,7 @@ final class Api {
         }
     }
 
-    long now() {
+    private long now() {
         return System.currentTimeMillis() / 1000 + clockOffset;
     }
 
@@ -72,6 +74,15 @@ final class Api {
                 throw new IOException("nieznana odpowiedź: " + result);
         }
         return new Answer(kind, number(o, "votedAt"), number(o, "next") - now(), text(o, "voteUrl"));
+    }
+
+    /** Odsyła stronie porty, które przyszły w jej pingach. Zwraca ok, waiting albo coś innego. */
+    String verify(Collection<Integer> ports) throws IOException {
+        JsonArray list = new JsonArray();
+        ports.forEach(list::add);
+        JsonObject body = new JsonObject();
+        body.add("ports", list);
+        return text(call("POST", "/plugin/v1/verify", body.toString()), "result");
     }
 
     PlayerInfo player(String nick) throws IOException {

@@ -16,9 +16,11 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.UUID;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
+import java.util.function.BooleanSupplier;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -87,13 +89,10 @@ class CoreTest {
         reply = "{\"error\":\"nie znamy\",\"code\":\"unknown_token\",\"nowe\":1}";
         core(false, "debug: true");
         assertFalse(Files.exists(dir.resolve("token.txt")));
-        assertNull(core.proof(0));
         assertEquals(Answer.Result.UNKNOWN_TOKEN, core.claim("Kubson", "", "r1").result);
         String token = token();
         assertTrue(asked.stream().anyMatch(a -> a.equals("POST /api/plugin/v1/claim Bearer " + token + " {\"nick\":\"Kubson\",\"scope\":\"\",\"request\":\"r1\"}")), asked.toString());
         assertTrue(logs.stream().noneMatch(l -> l.contains(token)), "token w logach");
-        assertEquals(core.proof(0), new Token(token).proof(System.currentTimeMillis() / 1000));
-        assertNull(core.proof(25565));
     }
 
     @Test
@@ -125,21 +124,61 @@ class CoreTest {
         assertTrue(asked.stream().noneMatch(a -> a.contains("gdzies-indziej")), "token poszedł za przekierowaniem");
     }
 
+    private long verifies() {
+        return asked.stream().filter(a -> a.contains("/verify")).count();
+    }
+
+    private void until(BooleanSupplier done) throws InterruptedException {
+        for (int i = 0; i < 100 && !done.getAsBoolean(); i++) {
+            Thread.sleep(50);
+        }
+        assertTrue(done.getAsBoolean(), asked.toString());
+    }
+
     @Test
-    void ordinaryPingShowsProofOnlyWhenAsked() throws IOException {
-        code = 401;
-        reply = "{\"code\":\"unknown_token\"}";
+    void sendsBackPortsFromSitePings() throws Exception {
+        Token.create(dir);
+        reply = "{\"result\":\"waiting\"}";
         core(false, "");
-        core.claim("Kubson", "", "r");
-        assertNull(core.proof(25565));
-        core.pingWithoutPort(); // stary Spigot
-        assertNotNull(core.proof(-1));
-        code = 200;
-        reply = "{\"result\":\"not_voted\",\"voteUrl\":\"\"}";
-        core.claim("Kubson", "", "r");
-        assertNull(core.proof(-1), "po dodaniu na stronie MOTD wraca do normy");
-        core.verify();
-        assertNotNull(core.proof(-1));
+        core.ping(40000); // zwykły ping przed znakiem startu
+        core.ping(0);
+        core.ping(40211);
+        core.ping(-1);
+        core.ping(40211);
+        core.ping(1873);
+        until(() -> verifies() == 1);
+        assertTrue(asked.toString().contains("POST /api/plugin/v1/verify Bearer " + token() + " {\"ports\":[40211,1873]}"), asked.toString());
+        reply = "{\"result\":\"ok\"}";
+        core.ping(2000);
+        until(() -> verifies() == 2);
+        until(() -> logs.toString().contains("potwierdziła"));
+        core.ping(2001); // próba już skończona
+        Thread.sleep(600);
+        assertEquals(2, verifies());
+    }
+
+    @Test
+    void strangersCannotFloodTheSite() throws Exception {
+        Token.create(dir);
+        reply = "{\"result\":\"waiting\"}";
+        core(false, "");
+        core.ping(0);
+        for (int port = 1000; port < 1100; port++) {
+            core.ping(port);
+        }
+        until(() -> verifies() == 1);
+        Thread.sleep(600);
+        assertEquals(1, verifies());
+        assertTrue(asked.toString().contains("[1000,1001,1002,1003,1004,1005,1006,1007]"), asked.toString());
+    }
+
+    @Test
+    void noTokenNoAnswer() throws Exception {
+        core(false, "");
+        core.ping(0);
+        core.ping(5000);
+        Thread.sleep(500);
+        assertEquals(0, verifies());
     }
 
     @Test
@@ -162,37 +201,50 @@ class CoreTest {
     }
 
     @Test
-    void backendBehindProxyHasNoToken() throws IOException {
+    void backendBehindProxyHasNoToken() throws Exception {
         Token.create(dir);
         core(false, "proxy_mode: true");
-        assertNull(core.proof(0));
+        core.ping(0);
+        core.ping(5000);
+        Thread.sleep(500);
+        assertTrue(asked.isEmpty(), asked.toString());
     }
 
     @Test
     void proxyAnswersForServer() throws Exception {
-        core(true, "one_reward_on_proxy: false");
+        core(true, "one_reward_on_proxy: false\nrewards: [say hej]\nserver_rewards: {survival: [say surv]}");
+        Path server = Files.createDirectories(dir.resolve("serwer"));
+        ProxyLink link = new ProxyLink(server, core.log);
+        UUID who = UUID.randomUUID();
         long now = System.currentTimeMillis() / 1000;
         reply = "{\"result\":\"already\",\"votedAt\":" + now + ",\"next\":" + (now + 500) + "}";
         BlockingQueue<byte[]> got = new LinkedBlockingQueue<>();
-        core.answer(Wire.askClaim("abc"), "Kubson", "survival", got::add);
-        Wire w = Wire.read(got.poll(5, TimeUnit.SECONDS));
-        assertEquals("abc", w.request);
-        assertEquals(Answer.Result.ALREADY, w.answer.result);
+
+        core.answer(link.claim(who, "abc", true), "Kubson", "survival", got::add);
+        ProxyLink.Reply r = link.read(got.poll(5, TimeUnit.SECONDS), who);
+        assertEquals("abc", r.request);
+        assertEquals(Answer.Result.ALREADY, r.answer.result);
+        assertEquals(Collections.singletonList("say surv"), link.settings().rewards);
         assertTrue(asked.toString().contains("\"scope\":\"survival\""), asked.toString());
 
         reply = "{\"votes\":5,\"votedAt\":" + now + ",\"next\":" + (now + 500) + "}";
-        core.answer(Wire.askPlayer(""), "Kubson", "survival", got::add);
-        w = Wire.read(got.poll(5, TimeUnit.SECONDS));
-        assertEquals(5, w.player.votes);
-        assertTrue(Math.abs(w.player.next - now - 500) < 5);
+        core.answer(link.player(who, false), "Kubson", "survival", got::add);
+        r = link.read(got.poll(5, TimeUnit.SECONDS), who);
+        assertEquals(5, r.player.votes);
+        assertTrue(Math.abs(r.player.next - now - 500) < 5);
+
+        Files.write(dir.resolve("config.yml"), "rewards: [say nowe]".getBytes());
+        core.answer(link.reload(who), "Kubson", "survival", got::add);
+        r = link.read(got.poll(5, TimeUnit.SECONDS), who);
+        assertEquals("", r.error);
+        assertEquals(Collections.singletonList("say nowe"), link.settings().rewards);
     }
 
     @Test
     void damagedMessagesAreIgnored() throws Exception {
         core(true, "");
-        for (byte[] raw : new byte[][]{{}, {1}, {9, 1, 0, 0, 0}, {1, 1, 0, 5, 'a'}, {1, 1, 0, 0, 1, 99}}) {
-            assertNull(Wire.read(raw));
-            core.answer(raw, "Kubson", "survival", x -> fail());
+        for (String raw : new String[]{"", "{", "[]", "{\"v\":1,\"type\":\"claim\"}", "{\"v\":2}", "\u0000\u0001"}) {
+            core.answer(raw.getBytes(), "Kubson", "survival", x -> fail());
         }
     }
 
@@ -201,6 +253,6 @@ class CoreTest {
         core(false, "rewards: [say a]");
         Files.write(dir.resolve("config.yml"), "rewards: [".getBytes());
         assertThrows(IOException.class, () -> core.load());
-        assertEquals(Collections.singletonList("say a"), core.config().rewards);
+        assertEquals(Collections.singletonList("say a"), core.config().settings.rewards);
     }
 }

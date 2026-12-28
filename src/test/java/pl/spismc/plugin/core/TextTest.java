@@ -21,6 +21,12 @@ class TextTest {
     }
 
     @Test
+    void timeLeavesPlaceholders() {
+        assertEquals("za: 23godz. 5min. 7s.", Text.time("za: %hgodz. %mmin. %ss.", 23 * 3600 + 5 * 60 + 7));
+        assertEquals("%spismc_votes% 1:2:3 %server_name%", Text.time("%spismc_votes% %h:%m:%s %server_name%", 3723));
+    }
+
+    @Test
     void clickableLink() {
         String json = Text.parse("<click:open_url:'https://spismc.pl/serwer/12'>tu</click>").json(true);
         assertTrue(json.contains("https://spismc.pl/serwer/12") && json.contains("open_url"), json);

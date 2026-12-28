@@ -11,10 +11,12 @@ import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.plugin.messaging.PluginMessageListener;
 import pl.spismc.plugin.core.Answer;
-import pl.spismc.plugin.core.Config;
 import pl.spismc.plugin.core.Core;
 import pl.spismc.plugin.core.Log;
+import pl.spismc.plugin.core.ProxyLink;
 import pl.spismc.plugin.core.Rewards;
+import pl.spismc.plugin.core.Settings;
+import pl.spismc.plugin.core.Text;
 import pl.spismc.plugin.core.Wire;
 
 import java.io.IOException;
@@ -32,6 +34,8 @@ public final class BukkitPlugin extends JavaPlugin implements Listener, PluginMe
     private static final int PROXY_TIMEOUT = 20;   // sekundy, dłużej niż proxy czeka na API
 
     private Core core;
+    private ProxyLink link;
+    private HandshakeReader handshakes;
     private Rewards rewards;
     private Tasks tasks;
     private volatile Placeholders placeholders;
@@ -57,21 +61,55 @@ public final class BukkitPlugin extends JavaPlugin implements Listener, PluginMe
         PingListener ping = new PingListener(core);
         try {
             rewards = new Rewards(getDataFolder().toPath());
+            link = new ProxyLink(getDataFolder().toPath(), core.log);
             core.load();
         } catch (IOException e) {
             getLogger().severe("Plugin nie wystartował: " + e.getMessage());
             getServer().getPluginManager().disablePlugin(this);
             return;
         }
-        getServer().getPluginManager().registerEvents(ping, this);
+        if (ping.works()) {
+            getServer().getPluginManager().registerEvents(ping, this);
+        } else {
+            tasks.console(this::readHandshakes); // po starcie, gdy serwer już słucha
+        }
         getServer().getPluginManager().registerEvents(this, this);
         getServer().getMessenger().registerOutgoingPluginChannel(this, Wire.CHANNEL);
         getServer().getMessenger().registerIncomingPluginChannel(this, Wire.CHANNEL, this);
         updatePlaceholders();
+        if (core.config().behindProxy) {
+            getLogger().info("proxy_mode jest włączone: teksty i nagrody ustawiasz w config.yml na proxy, a reszta tego pliku nie działa.");
+            if (!link.paired()) {
+                explainPairing();
+            }
+        }
+    }
+
+    private void readHandshakes() {
+        HandshakeReader reader = new HandshakeReader(core);
+        try {
+            reader.start();
+            handshakes = reader;
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
+            getLogger().warning("Na tym silniku strona nie potwierdzi adresu serwera. Napisz do administracji spismc.pl. (" + e + ")");
+        }
+    }
+
+    private void explainPairing() {
+        getLogger().warning("Ten serwer nie zna jeszcze proxy. Wejdź na niego przez proxy jako operator, a połączenie ustawi się samo. To potrzebne tylko raz.");
+    }
+
+    /** Teksty i nagrody: z tego serwera albo z proxy. */
+    private Settings settings() {
+        Settings remote = core.config().behindProxy ? link.settings() : null;
+        return remote == null ? core.config().settings : remote;
     }
 
     @Override
     public void onDisable() {
+        if (handshakes != null) {
+            handshakes.stop();
+        }
         if (placeholders != null) {
             placeholders.unregister();
             placeholders = null;
@@ -82,7 +120,7 @@ public final class BukkitPlugin extends JavaPlugin implements Listener, PluginMe
     }
 
     private void updatePlaceholders() {
-        boolean wanted = core.config().placeholders;
+        boolean wanted = settings().placeholders;
         if (wanted && placeholders == null) {
             if (!getServer().getPluginManager().isPluginEnabled("PlaceholderAPI")) {
                 getLogger().warning("plugin_placeholders jest włączone, ale na serwerze nie ma PlaceholderAPI.");
@@ -91,6 +129,7 @@ public final class BukkitPlugin extends JavaPlugin implements Listener, PluginMe
             Placeholders fresh = new Placeholders(this);
             fresh.register();
             placeholders = fresh;
+            getServer().getOnlinePlayers().forEach(fresh::prepare);
         } else if (!wanted && placeholders != null) {
             placeholders.unregister();
             placeholders = null;
@@ -99,8 +138,23 @@ public final class BukkitPlugin extends JavaPlugin implements Listener, PluginMe
 
     @EventHandler
     public void onJoin(PlayerJoinEvent event) {
+        Player player = event.getPlayer();
         if (placeholders != null) {
-            placeholders.prepare(event.getPlayer());
+            placeholders.prepare(player);
+        }
+        if (core.config().behindProxy) {
+            core.later(() -> tasks.player(player, () -> greet(player)), 2); // kanał z proxy otwiera się chwilę po wejściu
+        }
+    }
+
+    /** Pobiera ustawienia z proxy, a przy administratorze także klucz. */
+    private void greet(Player player) {
+        if (placeholders != null && player.isOnline()) {
+            placeholders.prepare(player);
+        }
+        boolean admin = player.hasPermission(ADMIN);
+        if (player.isOnline() && hasProxy(player) && (admin || (link.paired() && link.settingsOld()))) {
+            player.sendPluginMessage(this, Wire.CHANNEL, link.hello(player.getUniqueId(), admin));
         }
     }
 
@@ -128,10 +182,10 @@ public final class BukkitPlugin extends JavaPlugin implements Listener, PluginMe
             }
         } else if (name.equals("reload") && admin) {
             reload(sender);
-        } else if (name.equals("weryfikuj") && admin) {
-            verify(sender);
+        } else if (name.equals("token") && admin) {
+            token(sender);
         } else {
-            say(sender, admin ? "/spismc zaglosuj, /spismc reload, /spismc weryfikuj" : "/spismc zaglosuj");
+            say(sender, "<gray>" + (admin ? "/spismc zaglosuj, /spismc reload, /spismc token" : "/spismc zaglosuj"));
         }
         return true;
     }
@@ -140,7 +194,7 @@ public final class BukkitPlugin extends JavaPlugin implements Listener, PluginMe
     public List<String> onTabComplete(CommandSender sender, Command command, String alias, String[] args) {
         List<String> out = new ArrayList<>();
         if (args.length == 1) {
-            for (String name : sender.hasPermission(ADMIN) ? new String[]{"zaglosuj", "reload", "weryfikuj"} : new String[]{"zaglosuj"}) {
+            for (String name : sender.hasPermission(ADMIN) ? new String[]{"zaglosuj", "reload", "token"} : new String[]{"zaglosuj"}) {
                 if (name.startsWith(args[0].toLowerCase(Locale.ROOT))) {
                     out.add(name);
                 }
@@ -159,24 +213,26 @@ public final class BukkitPlugin extends JavaPlugin implements Listener, PluginMe
             return;
         }
         updatePlaceholders();
-        say(sender, core.config().message("reload").replace("%s", (System.nanoTime() - start) / 1_000_000 + " ms"));
+        if (!core.config().behindProxy) {
+            reloaded(sender, (System.nanoTime() - start) / 1_000_000);
+        } else if (sender instanceof Player && hasProxy((Player) sender)) {
+            ((Player) sender).sendPluginMessage(this, Wire.CHANNEL, link.reload(((Player) sender).getUniqueId()));
+        } else {
+            say(sender, "<gray>Ustawienia są na proxy. Wpisz tam /spismcproxy reload.");
+        }
     }
 
-    private void verify(CommandSender sender) {
-        if (core.config().proxyMode) {
-            if (!(sender instanceof Player)) {
-                say(sender, "Token jest na proxy. Wpisz tam /spismcproxy weryfikuj.");
-            } else if (hasProxy((Player) sender)) {
-                ((Player) sender).sendPluginMessage(this, Wire.CHANNEL, Wire.askVerify());
-                say(sender, "Przez 10 minut MOTD proxy pokazuje kod dla spismc.pl. Dodaj teraz serwer albo zmień jego adres w panelu.");
-            } else {
-                say(sender, "&cNa proxy nie ma pluginu SpisMC.");
-            }
+    private void reloaded(CommandSender sender, long millis) {
+        say(sender, settings().message("reload").replace("%s", millis + " ms"));
+    }
+
+    private void token(CommandSender sender) {
+        if (core.config().behindProxy) {
+            say(sender, "<gray>Token jest na proxy. Wpisz tam /spismcproxy token.");
             return;
         }
         try {
-            core.verify();
-            say(sender, "Przez 10 minut MOTD pokazuje kod dla spismc.pl. Token jest w pliku " + core.tokenFile().toString().replace('\\', '/'));
+            say(sender, "<gray>" + core.token());
         } catch (IOException e) {
             getLogger().warning(e.getMessage());
             say(sender, "&cNie udało się. Szczegóły są w konsoli.");
@@ -190,20 +246,26 @@ public final class BukkitPlugin extends JavaPlugin implements Listener, PluginMe
         long now = System.currentTimeMillis();
         Long last = lastUse.get(id);
         if (waiting.containsKey(id) || (last != null && now - last < PAUSE)) {
-            say(player, "Poczekaj chwilę.");
+            say(player, "<gray>Poczekaj chwilę.");
             return;
         }
         lastUse.put(id, now);
         String nick = player.getName();
         if (!Core.canVote(nick)) {
-            say(player, "Z tym nickiem nie da się głosować na SpisMC.");
+            say(player, "<gray>Z tym nickiem nie da się głosować na SpisMC.");
             return;
         }
-        boolean viaProxy = core.config().proxyMode;
+        boolean viaProxy = core.config().behindProxy;
+        boolean admin = player.hasPermission(ADMIN);
         boolean proxyThere = hasProxy(player);
         if (viaProxy && !proxyThere) {
             getLogger().warning("proxy_mode jest włączone, ale na proxy nie ma pluginu SpisMC. Wrzuć tam ten sam plik jar.");
-            say(player, core.config().message("error"));
+            say(player, settings().message("error"));
+            return;
+        }
+        if (viaProxy && !admin && !link.paired()) {
+            explainPairing();
+            say(player, settings().message("error"));
             return;
         }
         if (!viaProxy && proxyThere) {
@@ -226,17 +288,17 @@ public final class BukkitPlugin extends JavaPlugin implements Listener, PluginMe
                 finish(player, request, core.claim(nick, "", request));
                 return;
             }
-            tasks.player(player, () -> player.sendPluginMessage(this, Wire.CHANNEL, Wire.askClaim(request)));
+            tasks.player(player, () -> player.sendPluginMessage(this, Wire.CHANNEL, link.claim(id, request, admin)));
             core.later(() -> {
                 if (waiting.remove(id, request)) {
                     getLogger().warning("Plugin na proxy nie odpowiedział.");
-                    tasks.player(player, () -> say(player, core.config().message("error")));
+                    tasks.player(player, () -> say(player, settings().message("error")));
                 }
             }, PROXY_TIMEOUT);
         });
         if (!taken) {
             waiting.remove(id);
-            say(player, core.config().message("error"));
+            say(player, settings().message("error"));
         }
     }
 
@@ -247,19 +309,34 @@ public final class BukkitPlugin extends JavaPlugin implements Listener, PluginMe
 
     @Override
     public void onPluginMessageReceived(String channel, Player player, byte[] raw) {
-        // Klient nie podszyje się pod proxy: plugin na proxy zatrzymuje ten kanał od graczy.
-        if (!core.config().proxyMode || !channel.equals(Wire.CHANNEL)) {
+        if (!core.config().behindProxy || !channel.equals(Wire.CHANNEL)) {
             return;
         }
-        Wire wire = Wire.read(raw);
-        if (wire == null) {
+        ProxyLink.Reply reply = link.read(raw, player.getUniqueId());
+        if (reply == null) {
             return;
         }
-        if (wire.player != null && placeholders != null) {
-            placeholders.update(player.getUniqueId(), wire.player);
+        if (reply.trusted) {
+            tasks.console(this::updatePlaceholders);
         }
-        if (wire.answer != null) {
-            finish(player, wire.request, wire.answer);
+        switch (reply.type) {
+            case "claim":
+                finish(player, reply.request, reply.answer == null ? Answer.of(Answer.Result.ERROR) : reply.answer);
+                break;
+            case "player":
+                if (placeholders != null) {
+                    placeholders.update(player.getUniqueId(), reply.player);
+                }
+                break;
+            case "reload":
+                if (reply.trusted && reply.error.isEmpty()) {
+                    reloaded(player, reply.took);
+                } else {
+                    say(player, "&cProxy nie przeładowało ustawień, zostały poprzednie. Szczegóły są w konsoli proxy.");
+                }
+                break;
+            default:
+                // "hello" przyniosło same ustawienia
         }
     }
 
@@ -280,7 +357,7 @@ public final class BukkitPlugin extends JavaPlugin implements Listener, PluginMe
         if (!player.isOnline()) {
             return;
         }
-        Config config = core.config();
+        Settings config = settings();
         try {
             if (!rewards.finish(player.getName(), request, answer.votedAt)) {
                 tell(player, new Answer(Answer.Result.ALREADY, answer.votedAt, answer.left, ""));
@@ -317,20 +394,17 @@ public final class BukkitPlugin extends JavaPlugin implements Listener, PluginMe
     }
 
     private void tell(Player player, Answer answer) {
-        Config config = core.config();
+        Settings config = settings();
         switch (answer.result) {
             case ALREADY:
-                say(player, config.message("already_redeemed")
-                        .replace("%h", String.valueOf(answer.left / 3600))
-                        .replace("%m", String.valueOf(answer.left / 60 % 60))
-                        .replace("%s", String.valueOf(answer.left % 60)));
+                say(player, Text.time(config.message("already_redeemed"), answer.left));
                 break;
             case NOT_VOTED:
                 say(player, config.message("not_voted").replace("%link%", answer.voteUrl));
                 break;
             case UNKNOWN_TOKEN:
                 say(player, player.hasPermission(ADMIN)
-                        ? "Strona nie zna jeszcze tokenu tego serwera. Token jest w pliku " + (config.proxyMode ? "token.txt w folderze pluginu na proxy" : "plugins/SpisMC/token.txt")
+                        ? "<gray>Strona nie zna jeszcze tokenu tego serwera. Token jest w pliku " + (core.config().behindProxy ? "token.txt w folderze pluginu na proxy" : "plugins/SpisMC/token.txt")
                         + ". Wklej go na spismc.pl, gdy dodajesz serwer."
                         : config.message("error"));
                 break;
@@ -343,7 +417,7 @@ public final class BukkitPlugin extends JavaPlugin implements Listener, PluginMe
         if (text.trim().isEmpty()) {
             return; // pusty tekst w ustawieniach wyłącza wiadomość
         }
-        String full = core.config().message("prefix") + text;
+        String full = settings().message("prefix") + text;
         Chat.send(to, to instanceof Player ? fill((Player) to, full) : full);
     }
 
@@ -355,7 +429,7 @@ public final class BukkitPlugin extends JavaPlugin implements Listener, PluginMe
 
     /** Prosi o dane gracza. Zwraca false, gdy teraz się nie da i trzeba spróbować później. */
     boolean askInfo(Player player) {
-        if (!core.config().proxyMode) {
+        if (!core.config().behindProxy) {
             String nick = player.getName();
             UUID id = player.getUniqueId();
             return core.submit(() -> {
@@ -365,10 +439,10 @@ public final class BukkitPlugin extends JavaPlugin implements Listener, PluginMe
                 }
             });
         }
-        if (!hasProxy(player)) {
+        if (!hasProxy(player) || !link.paired()) {
             return false;
         }
-        tasks.player(player, () -> player.sendPluginMessage(this, Wire.CHANNEL, Wire.askPlayer("")));
+        tasks.player(player, () -> player.sendPluginMessage(this, Wire.CHANNEL, link.player(player.getUniqueId(), false)));
         return true;
     }
 }

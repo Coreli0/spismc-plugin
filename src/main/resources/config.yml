@@ -1,27 +1,32 @@
 # SpisMC: nagrody za głosy na https://spismc.pl
 # Po zmianach wpisz /spismc reload, a na proxy /spismcproxy reload.
 
-# true: serwer stoi za proxy (Velocity, BungeeCord), a ten sam plugin jest też na proxy.
+# Serwer za proxy (Velocity, BungeeCord): ustaw true i wrzuć ten sam plugin na proxy.
+# Cała reszta tego pliku przestaje wtedy działać, a teksty i nagrody ustawiasz w pliku na proxy.
+# W pliku na proxy ta opcja nic nie zmienia.
 proxy_mode: false
-# Określa, czy użytkownik może odebrać nagrodę tylko raz na całym proxy, czy na każdym serwerze osobno.
-# Liczy się wartość z pliku na proxy.
+# Tylko na proxy. true: jedna nagroda za głos na całym proxy. false: osobna na każdym serwerze.
 one_reward_on_proxy: true
 # Placeholdery %spismc_votes%, %spismc_voted%, %spismc_next%. Potrzebny plugin PlaceholderAPI.
 plugin_placeholders: false
 
-# Teksty obsługują MiniMessage (https://docs.papermc.io/adventure/minimessage/format/) i kody &a.
+# Teksty przyjmują MiniMessage i kody &a. Opis tagów: https://docs.papermc.io/adventure/minimessage/format/
 # %h, %m, %s to godziny, minuty i sekundy, a %link% to adres głosowania.
 messages:
-  prefix: "SpisMC » "
-  redeemed: "Odebrano nagrode za głos na SpisMC!"
-  already_redeemed: "Odebrałeś już dziś nagrode za głosy, następną możesz odebrac za: %hgodz. %mmin. %ss."
-  not_voted: "Nie masz głosu do odebrania. Zagłosuj tutaj: <click:open_url:'%link%'><u>%link%</u></click>"
-  error: "Wystąpił błąd podczas pobierania informacji z API"
-  reload: "Przeładowano w %s"
+  prefix: "<gradient:#9be86a:#5cc04c><b>SpisMC</b></gradient> <dark_gray>»</dark_gray> "
+  redeemed: "<green>Odebrano nagrodę!</green> <gray>Dzięki za głos na SpisMC.</gray>"
+  already_redeemed: "<gray>Dzisiejsza nagroda jest już odebrana. Następna za</gray> <yellow>%h godz. %m min %s s</yellow>"
+  not_voted: "<gray>Nie masz głosu do odebrania. Zagłosuj tutaj:</gray> <click:open_url:'%link%'><hover:show_text:'<green>Kliknij, żeby zagłosować'><green><u>%link%</u></green></hover></click>"
+  error: "<red>Nie udało się połączyć ze SpisMC.</red> <gray>Spróbuj ponownie za chwilę.</gray>"
+  reload: "<green>Przeładowano</green> <gray>w %s</gray>"
 
 # Komendy po myślniku, które mają się wykonać, gdy gracz odbierze nagrodę. %player% to jego nick.
 rewards:
   - "give %player% diamond 1"
+# Tylko na proxy: inne nagrody na wybranym serwerze zamiast tych wyżej. Nazwa taka jak w ustawieniach proxy.
+# server_rewards:
+#   skyblock:
+#     - "give %player% emerald 1"
 # true: komendy wykonuje konsola, z pełnymi uprawnieniami. false: wykonuje je sam gracz.
 use_as_op: true
 

@@ -5,41 +5,71 @@ import org.yaml.snakeyaml.Yaml;
 import org.yaml.snakeyaml.constructor.SafeConstructor;
 import org.yaml.snakeyaml.error.YAMLException;
 
+import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
-/** Ustawienia z config.yml. Brakujące wpisy mają wartości domyślne, a pliku właściciela plugin nie zmienia. */
+/**
+ * Ustawienia z config.yml. Brakujące wpisy mają wartości domyślne. W pliku właściciela plugin zmienia
+ * tylko raz teksty, które zostały takie jak w wersjach 1.0 i 1.1.
+ * Gdy serwer stoi za proxy, liczy się tu tylko proxy_mode: reszta jest w takim samym pliku na proxy.
+ */
 public final class Config {
     static final String LIVE_API = "https://api.spismc.pl";
     static final String LOCAL_API = "http://127.0.0.1:9000/api";
 
-    public final boolean proxyMode;
-    public final boolean oneRewardOnProxy;
-    public final boolean placeholders;
-    public final List<String> rewards;
-    public final boolean asOp;
-    public final boolean debug;
+    /** Ten opis jest tylko w config.yml sprzed wersji 1.2. */
+    private static final String OLD_NOTE = "# Teksty obsługują MiniMessage (https://docs.papermc.io/adventure/minimessage/format/) i kody &a.";
+    private static final String[] OLD_MESSAGES = {
+            "  prefix: \"SpisMC » \"",
+            "  redeemed: \"Odebrano nagrode za głos na SpisMC!\"",
+            "  already_redeemed: \"Odebrałeś już dziś nagrode za głosy, następną możesz odebrac za: %hgodz. %mmin. %ss.\"",
+            "  not_voted: \"Nie masz głosu do odebrania. Zagłosuj tutaj: <click:open_url:'%link%'><u>%link%</u></click>\"",
+            "  error: \"Wystąpił błąd podczas pobierania informacji z API\"",
+            "  reload: \"Przeładowano w %s\"",
+    };
+
+    /** Ten serwer bierze wszystko z proxy. */
+    public final boolean behindProxy;
+    public final Settings settings;
+    final boolean oneRewardOnProxy;
+    final boolean debug;
     /** Adres API bez ukośnika na końcu. */
-    public final String api;
+    final String api;
+    private final Map<String, List<String>> serverRewards = new HashMap<>();
 
-    private final Map<?, ?> messages;
-    private final Map<?, ?> defaultMessages;
-
-    private Config(Map<?, ?> own, Map<?, ?> defaults) throws IOException {
-        proxyMode = bool(own, "proxy_mode", false);
+    private Config(Map<?, ?> own, Map<?, ?> defaults, boolean proxy) throws IOException {
+        behindProxy = !proxy && bool(own, "proxy_mode", false);
+        if (behindProxy) {
+            own = Collections.singletonMap("rewards", null); // reszta pliku jest wyłączona
+        }
         oneRewardOnProxy = bool(own, "one_reward_on_proxy", true);
-        placeholders = bool(own, "plugin_placeholders", false);
-        asOp = bool(own, "use_as_op", true);
         debug = bool(own, "debug", false);
-        rewards = commands(own.get("rewards"));
-        messages = map(own.get("messages"));
-        defaultMessages = map(defaults.get("messages"));
+
+        Map<String, String> messages = new HashMap<>();
+        for (Map<?, ?> source : Arrays.asList(map(defaults.get("messages")), map(own.get("messages")))) {
+            source.forEach((key, text) -> {
+                if (text != null) {
+                    messages.put(String.valueOf(key), text.toString());
+                }
+            });
+        }
+        settings = new Settings(messages, commands(own.get("rewards")), bool(own, "use_as_op", true), bool(own, "plugin_placeholders", false));
+        for (Map.Entry<?, ?> e : map(own.get("server_rewards")).entrySet()) {
+            serverRewards.put(String.valueOf(e.getKey()).toLowerCase(Locale.ROOT), commands(e.getValue()));
+        }
 
         // Zamiast true można wpisać cały adres, gdy lokalne API ma inny port.
         Object dev = own.get("dev");
@@ -52,7 +82,7 @@ public final class Config {
     }
 
     /** Wczytuje plik, a za pierwszym razem najpierw go tworzy. */
-    public static Config load(Path dir) throws IOException {
+    static Config load(Path dir, boolean proxy) throws IOException {
         Path file = dir.resolve("config.yml");
         if (Files.notExists(file)) {
             Files.createDirectories(dir);
@@ -61,19 +91,62 @@ public final class Config {
             }
         }
         try (InputStream own = Files.newInputStream(file); InputStream defaults = resource()) {
-            return new Config(parse(own), parse(defaults));
+            return new Config(parse(own), parse(defaults), proxy);
         }
     }
 
-    public String message(String key) {
-        Object text = messages.get(key);
-        if (text == null) {
-            text = defaultMessages.get(key);
+    /**
+     * Wstawia nowe teksty w miejsce starych domyślnych. Zmienione przez właściciela i cała reszta pliku
+     * zostają. Opis nad tekstami też się zmienia, więc drugi raz plugin już tego nie robi.
+     */
+    static boolean refreshMessages(Path dir) throws IOException {
+        Path file = dir.resolve("config.yml");
+        if (Files.notExists(file)) {
+            return false;
         }
-        return text == null ? "" : text.toString();
+        byte[] raw = Files.readAllBytes(file);
+        String text = new String(raw, StandardCharsets.UTF_8);
+        if (!text.contains(OLD_NOTE) || !Arrays.equals(raw, text.getBytes(StandardCharsets.UTF_8))) {
+            return false; // nowy plik albo inne kodowanie, którego zapis by nie zachował
+        }
+        List<String> fresh = new ArrayList<>();
+        try (BufferedReader in = new BufferedReader(new InputStreamReader(resource(), StandardCharsets.UTF_8))) {
+            for (String line = in.readLine(); line != null; line = in.readLine()) {
+                fresh.add(line);
+            }
+        }
+        String[] lines = text.split("\n", -1);
+        for (int i = 0; i < lines.length; i++) {
+            String end = lines[i].endsWith("\r") ? "\r" : "";
+            String line = lines[i].substring(0, lines[i].length() - end.length());
+            if (line.equals(OLD_NOTE)) {
+                lines[i] = starting(fresh, "# Teksty ") + end;
+            } else if (Arrays.asList(OLD_MESSAGES).contains(line)) {
+                lines[i] = starting(fresh, line.substring(0, line.indexOf(':') + 1)) + end;
+            }
+        }
+        Path temporary = dir.resolve("config.yml.tmp");
+        Files.write(temporary, String.join("\n", lines).getBytes(StandardCharsets.UTF_8));
+        Files.move(temporary, file, StandardCopyOption.REPLACE_EXISTING);
+        return true;
     }
 
-    public boolean isLive() {
+    private static String starting(List<String> lines, String start) throws IOException {
+        for (String line : lines) {
+            if (line.startsWith(start)) {
+                return line;
+            }
+        }
+        throw new IOException("w config.yml z pliku jar brakuje wpisu " + start);
+    }
+
+    /** Ustawienia dla serwera za proxy, z jego własnymi nagrodami, jeśli je ma. */
+    Settings settingsFor(String server) {
+        List<String> own = serverRewards.get(server.toLowerCase(Locale.ROOT));
+        return own == null ? settings : settings.withRewards(own);
+    }
+
+    boolean isLive() {
         return api.equals(LIVE_API);
     }
 

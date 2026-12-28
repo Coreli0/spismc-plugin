@@ -3,7 +3,7 @@ package pl.spismc.plugin.core;
 import java.lang.reflect.Method;
 
 /**
- * Teksty Adventure wbudowane w Papera i Velocity. Przez refleksję, bo Spigot ich nie ma,
+ * Teksty Adventure wbudowane w Papera. Przez refleksję, bo Spigot ich nie ma,
  * a własna kopia biblioteki w tym pluginie to dla Javy zupełnie inne klasy.
  */
 public final class Native {
@@ -27,14 +27,6 @@ public final class Native {
         } catch (ReflectiveOperationException | LinkageError | RuntimeException e) {
             return false;
         }
-    }
-
-    /** Woła builder.name(Component). */
-    public static void set(Object builder, Class<?> type, String name, String plain) throws ReflectiveOperationException {
-        ClassLoader loader = type.getClassLoader();
-        Class<?> component = Class.forName(PACKAGE + "text.Component", false, loader);
-        Object text = component.getMethod("text", String.class).invoke(null, plain);
-        type.getMethod(name, component).invoke(builder, text);
     }
 
     private static Object component(ClassLoader loader, String json) throws ReflectiveOperationException {

@@ -6,7 +6,7 @@
 
     <groupId>pl.spismc</groupId>
     <artifactId>SpisMC</artifactId>
-    <version>1.0.0</version>
+    <version>1.2.0</version>
     <name>SpisMC</name>
 
     <properties>
@@ -75,6 +75,14 @@
                     <artifactId>*</artifactId>
                 </exclusion>
             </exclusions>
+        </dependency>
+
+        <!-- Sieć serwera, używana tylko na starych silnikach. -->
+        <dependency>
+            <groupId>io.netty</groupId>
+            <artifactId>netty-all</artifactId>
+            <version>4.0.56.Final</version>
+            <scope>provided</scope>
         </dependency>
 
         <!-- Te biblioteki są w pliku jar, pod własną nazwą pakietu. -->

@@ -13,11 +13,9 @@ import com.velocitypowered.api.plugin.annotation.DataDirectory;
 import com.velocitypowered.api.proxy.ProxyServer;
 import com.velocitypowered.api.proxy.ServerConnection;
 import com.velocitypowered.api.proxy.messages.MinecraftChannelIdentifier;
-import com.velocitypowered.api.proxy.server.ServerPing;
 import org.slf4j.Logger;
 import pl.spismc.plugin.core.Core;
 import pl.spismc.plugin.core.Log;
-import pl.spismc.plugin.core.Native;
 import pl.spismc.plugin.core.Wire;
 
 import java.io.IOException;
@@ -76,19 +74,9 @@ public final class VelocityPlugin {
         core.close();
     }
 
-    @Subscribe(order = PostOrder.LAST)
+    @Subscribe(order = PostOrder.FIRST)
     public void onPing(ProxyPingEvent event) {
-        String proof = core.proof(event.getConnection().getVirtualHost().map(InetSocketAddress::getPort).orElse(-1));
-        if (proof == null) {
-            return;
-        }
-        ServerPing.Builder ping = event.getPing().asBuilder();
-        try {
-            Native.set(ping, ServerPing.Builder.class, "description", proof);
-            event.setPing(ping.build());
-        } catch (ReflectiveOperationException e) {
-            logger.warn("Nie udało się pokazać kodu w MOTD", e);
-        }
+        core.ping(event.getConnection().getVirtualHost().map(InetSocketAddress::getPort).orElse(-1));
     }
 
     @Subscribe

@@ -13,5 +13,5 @@ commands:
     usage: /spismc zaglosuj
 permissions:
   spismc.admin:
-    description: Pozwala na /spismc reload i /spismc weryfikuj
+    description: Pozwala na /spismc reload i /spismc token
     default: op

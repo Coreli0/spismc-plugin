@@ -1,7 +1,6 @@
 package pl.spismc.plugin.bungee;
 
 import net.md_5.bungee.api.CommandSender;
-import net.md_5.bungee.api.ServerPing;
 import net.md_5.bungee.api.chat.TextComponent;
 import net.md_5.bungee.api.connection.ProxiedPlayer;
 import net.md_5.bungee.api.connection.Server;
@@ -57,15 +56,10 @@ public final class BungeePlugin extends Plugin implements Listener {
         core.close();
     }
 
-    @EventHandler(priority = EventPriority.HIGHEST)
+    @EventHandler(priority = EventPriority.LOWEST)
     public void onPing(ProxyPingEvent event) {
         InetSocketAddress host = event.getConnection().getVirtualHost();
-        String proof = core.proof(host == null ? -1 : host.getPort());
-        ServerPing ping = event.getResponse();
-        if (proof != null && ping != null) {
-            ping.setDescriptionComponent(new TextComponent(proof));
-            event.setResponse(ping);
-        }
+        core.ping(host == null ? -1 : host.getPort());
     }
 
     @EventHandler
