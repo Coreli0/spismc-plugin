@@ -58,3 +58,12 @@ Wynik to `target/SpisMC-1.0.0.jar`. Plik `original-...jar` nie ma bibliotek i ni
 
 Kod używa Javy 8 i API Spigota 1.8.8, a nowsze funkcje sprawdza dopiero w trakcie działania.
 Nie dotyka wnętrza serwera (NMS), dlatego nowe wersje gry nie powinny go psuć.
+
+## Nowa wersja na GitHubie
+
+Każdy push uruchamia testy i buduje jar. Release powstaje dopiero po wysłaniu tagu:
+
+1. Zmień `<version>` w `pom.xml`, zrób commit i push.
+2. `git tag v1.2.0`, potem `git push origin v1.2.0` (tag musi się zgadzać z wersją w `pom.xml`).
+
+Po chwili jar jest w zakładce Releases. To samo robi przycisk `Run workflow` w Actions.
