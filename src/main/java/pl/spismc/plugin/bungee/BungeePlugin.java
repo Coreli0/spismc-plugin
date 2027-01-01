@@ -2,9 +2,11 @@ package pl.spismc.plugin.bungee;
 
 import net.md_5.bungee.api.CommandSender;
 import net.md_5.bungee.api.chat.TextComponent;
+import net.md_5.bungee.api.connection.PendingConnection;
 import net.md_5.bungee.api.connection.ProxiedPlayer;
 import net.md_5.bungee.api.connection.Server;
 import net.md_5.bungee.api.event.PluginMessageEvent;
+import net.md_5.bungee.api.event.PostLoginEvent;
 import net.md_5.bungee.api.event.ProxyPingEvent;
 import net.md_5.bungee.api.plugin.Command;
 import net.md_5.bungee.api.plugin.Listener;
@@ -13,6 +15,7 @@ import net.md_5.bungee.event.EventHandler;
 import net.md_5.bungee.event.EventPriority;
 import pl.spismc.plugin.core.Core;
 import pl.spismc.plugin.core.Log;
+import pl.spismc.plugin.core.Look;
 import pl.spismc.plugin.core.Wire;
 
 import java.io.IOException;
@@ -63,6 +66,23 @@ public final class BungeePlugin extends Plugin implements Listener {
     }
 
     @EventHandler
+    public void onJoin(PostLoginEvent event) {
+        ProxiedPlayer player = event.getPlayer();
+        PendingConnection connection = player.getPendingConnection();
+        core.joined(player.getUniqueId(), player.getName(), connection.isOnlineMode(), look(connection));
+    }
+
+    /** Profil z Mojanga jest poza API BungeeCorda, w klasie połączenia. */
+    private static Look look(PendingConnection connection) {
+        try {
+            Object profile = connection.getClass().getMethod("getLoginProfile").invoke(connection);
+            return profile == null ? null : Look.of(profile);
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
+            return null;
+        }
+    }
+
+    @EventHandler
     public void onMessage(PluginMessageEvent event) {
         if (!event.getTag().equals(Wire.CHANNEL)) {
             return;
@@ -70,8 +90,9 @@ public final class BungeePlugin extends Plugin implements Listener {
         event.setCancelled(true); // ani gracz do serwera, ani serwer do gracza
         if (event.getSender() instanceof Server && event.getReceiver() instanceof ProxiedPlayer) {
             Server server = (Server) event.getSender();
-            String nick = ((ProxiedPlayer) event.getReceiver()).getName();
-            core.answer(event.getData(), nick, server.getInfo().getName(), raw -> server.sendData(Wire.CHANNEL, raw));
+            ProxiedPlayer player = (ProxiedPlayer) event.getReceiver();
+            core.answer(event.getData(), player.getUniqueId(), player.getName(), player.getPendingConnection().isOnlineMode(),
+                    server.getInfo().getName(), raw -> server.sendData(Wire.CHANNEL, raw));
         }
     }
 }

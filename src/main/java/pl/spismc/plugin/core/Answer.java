@@ -23,7 +23,7 @@ public final class Answer {
     }
 
     /** Adres trafia do klikalnego tekstu, więc nie może z niego wyjść. */
-    private static String safeUrl(String url) {
+    static String safeUrl(String url) {
         return url != null && url.matches("https?://[^\\s'\"<>\\\\§&]{1,200}") ? url : "https://spismc.pl";
     }
 }

@@ -11,12 +11,14 @@ one_reward_on_proxy: true
 plugin_placeholders: false
 
 # Teksty przyjmują MiniMessage i kody &a. Opis tagów: https://docs.papermc.io/adventure/minimessage/format/
-# %h, %m, %s to godziny, minuty i sekundy, a %link% to adres głosowania.
+# %h, %m, %s to godziny, minuty i sekundy, a %link% to adres strony, a %code% to kod do logowania.
 messages:
   prefix: "<gradient:#9be86a:#5cc04c><b>SpisMC</b></gradient> <dark_gray>»</dark_gray> "
   redeemed: "<green>Odebrano nagrodę!</green> <gray>Dzięki za głos na SpisMC.</gray>"
   already_redeemed: "<gray>Dzisiejsza nagroda jest już odebrana. Następna za</gray> <yellow>%h godz. %m min %s s</yellow>"
   not_voted: "<gray>Nie masz głosu do odebrania. Zagłosuj tutaj:</gray> <click:open_url:'%link%'><hover:show_text:'<green>Kliknij, żeby zagłosować'><green><u>%link%</u></green></hover></click>"
+  code: "<gray>Twój kod:</gray> <click:open_url:'%link%'><yellow><b>%code%</b></yellow></click><gray>. Kliknij go albo wpisz na spismc.pl w ciągu 5 minut.</gray> <red>Nikomu go nie podawaj!</red>"
+  code_not_premium: "<red>Na SpisMC połączysz tylko konto premium.</red> <gray>Ten serwer nie potwierdził Twojego konta w Mojangu. Wejdź na serwer dla graczy premium i wpisz komendę tam.</gray>"
   error: "<red>Nie udało się połączyć ze SpisMC.</red> <gray>Spróbuj ponownie za chwilę.</gray>"
   reload: "<green>Przeładowano</green> <gray>w %s</gray>"
 

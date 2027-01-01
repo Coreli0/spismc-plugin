@@ -9,8 +9,8 @@ folia-supported: true
 softdepend: [PlaceholderAPI]
 commands:
   spismc:
-    description: Odbierz nagrodę za głos na SpisMC
-    usage: /spismc zaglosuj
+    description: Nagroda za głos i logowanie na SpisMC
+    usage: /spismc zaglosuj albo /spismc polacz
 permissions:
   spismc.admin:
     description: Pozwala na /spismc reload i /spismc token

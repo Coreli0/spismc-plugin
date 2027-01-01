@@ -96,6 +96,18 @@ public final class Wire {
         return new Answer(Answer.Result.valueOf(text(o, "result")), o.get("votedAt").getAsLong(), o.get("left").getAsLong(), text(o, "voteUrl"));
     }
 
+    static JsonObject json(LinkCode c) {
+        JsonObject o = new JsonObject();
+        o.addProperty("result", c.result.name());
+        o.addProperty("code", c.code);
+        o.addProperty("url", c.url);
+        return o;
+    }
+
+    static LinkCode link(JsonObject o) {
+        return new LinkCode(LinkCode.Result.valueOf(text(o, "result")), text(o, "code"), text(o, "url"));
+    }
+
     /** Różnica zamiast godziny, bo zegary obu maszyn mogą się różnić. */
     static JsonObject json(PlayerInfo p) {
         JsonObject o = new JsonObject();

@@ -41,7 +41,10 @@ public final class ProxyLink {
         public final boolean trusted;
         public final String type;
         public final String request;
+        /** Wynik claim albo null, gdy się nie udało. */
         public Answer answer;
+        /** Wynik link albo null, gdy się nie udało. */
+        public LinkCode link;
         public PlayerInfo player;
         /** Wynik przeładowania ustawień na proxy. */
         public String error = "";
@@ -88,6 +91,11 @@ public final class ProxyLink {
 
     public byte[] claim(UUID player, String request, boolean admin) {
         return ask(player, "claim", request, admin);
+    }
+
+    /** Prosi o kod do logowania na stronie. */
+    public byte[] link(UUID player, String request, boolean admin) {
+        return ask(player, "link", request, admin);
     }
 
     public byte[] player(UUID player, boolean admin) {
@@ -143,6 +151,9 @@ public final class ProxyLink {
             }
             if (o.has("answer")) {
                 r.answer = Wire.answer(o.getAsJsonObject("answer"));
+            }
+            if (o.has("link")) {
+                r.link = Wire.link(o.getAsJsonObject("link"));
             }
             if (o.has("player")) {
                 r.player = Wire.player(o.getAsJsonObject("player"));

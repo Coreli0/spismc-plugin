@@ -5,7 +5,7 @@ Jeden plik jar działa na Paperze, Spigocie i Purpurze od 1.8.8, na Folii, Veloc
 
 ## Instalacja
 
-**Jeden serwer:** wrzuć `SpisMC-1.2.0.jar` do `plugins`, uruchom serwer i wpisz `/spismc token`.
+**Jeden serwer:** wrzuć `SpisMC-1.3.0.jar` do `plugins`, uruchom serwer i wpisz `/spismc token`.
 Powstanie `plugins/SpisMC/token.txt`. Jego treść wklej na stronie przy dodawaniu serwera.
 
 **Serwery za proxy:**
@@ -26,6 +26,7 @@ Token jest jak hasło. Kto go ma, może odbierać nagrody za głosy na Twój ser
 | Komenda | Gdzie | Co robi |
 | --- | --- | --- |
 | `/spismc zaglosuj` | serwer | Sprawdza głos i wydaje nagrodę. Bez głosu podaje link do głosowania |
+| `/spismc polacz` | serwer | Podaje graczowi premium kod do logowania na stronie. Działa 5 minut |
 | `/spismc reload` | serwer | Wczytuje `config.yml` od nowa |
 | `/spismc token` | serwer | Tworzy token, jeśli go nie ma, i podaje, w którym pliku jest |
 | `/spismcproxy reload`, `/spismcproxy token` | proxy | To samo dla proxy |
@@ -33,6 +34,32 @@ Token jest jak hasło. Kto go ma, może odbierać nagrody za głosy na Twój ser
 Komendy administratora wymagają uprawnienia `spismc.admin`. Na serwerze mają je operatorzy.
 
 `/spismc reload` na serwerze za proxy wczytuje ustawienia z proxy.
+
+## Logowanie na stronie kodem z gry
+
+Gracz wpisuje `/spismc polacz`, klika kod w wiadomości albo przepisuje go na spismc.pl.
+Wiadomość widzi tylko ten gracz. Kodu nie ma w konsoli ani logach serwera i proxy, nawet przy `debug: true`.
+Gra zapisuje jednak czat w logach na komputerze gracza, więc kod działa 5 minut i tylko raz.
+
+Kod dostają tylko gracze premium. Plugin nie pyta o to gracza ani nie zgaduje po nicku, tylko sprawdza,
+czy serwer potwierdził jego sesję w Mojangu:
+
+- pojedynczy serwer: `online-mode=true` w `server.properties`,
+- za proxy: Velocity i BungeeCord mówią to o każdym graczu osobno. Działa więc też na sieci, na którą
+  wchodzą gracze premium i bez premium, jeśli plugin do logowania włącza graczom premium sprawdzanie sesji na proxy.
+
+Pojedynczy serwer z `online-mode=false` nikogo nie potwierdzi, nawet z pluginem typu FastLogin.
+Jego gracze premium muszą użyć komendy na innym serwerze.
+
+Na proxy i na serwerach potrzebna jest wersja 1.3.0. Komenda działa dopiero po zatwierdzeniu serwera na stronie.
+
+## Aktualny skin na profilu
+
+Gdy gracz premium wchodzi do gry, plugin po 20 sekundach podaje stronie jego UUID, nick oraz skróty skina i peleryny.
+Strona porównuje je z tym, co ma zapisane, i przy różnicy pobiera nowe dane z Mojanga.
+Gracz bez profilu na spismc.pl niczego tam przez to nie zakłada. Nie trzeba nic ustawiać.
+
+Za proxy robi to proxy. Tak jak przy kodzie, pojedynczy serwer musi mieć `online-mode=true`.
 
 ## Jak strona sprawdza serwer
 
@@ -70,7 +97,7 @@ Ochrona DDoS, która sama odpowiada na pingi, może to zablokować.
 ## Budowanie
 
 Otwórz folder w IntelliJ, wybierz `Load Maven Project`, a potem w panelu Maven uruchom `package`.
-Wynik to `target/SpisMC-1.2.0.jar`. Plik `original-...jar` nie ma bibliotek i nie zadziała.
+Wynik to `target/SpisMC-1.3.0.jar`. Plik `original-...jar` nie ma bibliotek i nie zadziała.
 
 - `core`: ustawienia, token, API i pilnowanie nagród, wspólne dla wszystkich silników
 - `bukkit`, `bungee`, `velocity`: to, co jest inne w każdym silniku

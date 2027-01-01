@@ -5,17 +5,20 @@ import com.velocitypowered.api.command.SimpleCommand;
 import com.velocitypowered.api.event.PostOrder;
 import com.velocitypowered.api.event.Subscribe;
 import com.velocitypowered.api.event.connection.PluginMessageEvent;
+import com.velocitypowered.api.event.connection.PostLoginEvent;
 import com.velocitypowered.api.event.proxy.ProxyInitializeEvent;
 import com.velocitypowered.api.event.proxy.ProxyPingEvent;
 import com.velocitypowered.api.event.proxy.ProxyShutdownEvent;
 import com.velocitypowered.api.plugin.PluginContainer;
 import com.velocitypowered.api.plugin.annotation.DataDirectory;
+import com.velocitypowered.api.proxy.Player;
 import com.velocitypowered.api.proxy.ProxyServer;
 import com.velocitypowered.api.proxy.ServerConnection;
 import com.velocitypowered.api.proxy.messages.MinecraftChannelIdentifier;
 import org.slf4j.Logger;
 import pl.spismc.plugin.core.Core;
 import pl.spismc.plugin.core.Log;
+import pl.spismc.plugin.core.Look;
 import pl.spismc.plugin.core.Wire;
 
 import java.io.IOException;
@@ -80,6 +83,12 @@ public final class VelocityPlugin {
     }
 
     @Subscribe
+    public void onJoin(PostLoginEvent event) {
+        Player player = event.getPlayer();
+        core.joined(player.getUniqueId(), player.getUsername(), player.isOnlineMode(), Look.of(player.getGameProfile()));
+    }
+
+    @Subscribe
     public void onMessage(PluginMessageEvent event) {
         if (!event.getIdentifier().getId().equals(Wire.CHANNEL)) {
             return;
@@ -87,7 +96,8 @@ public final class VelocityPlugin {
         event.setResult(PluginMessageEvent.ForwardResult.handled()); // ani gracz do serwera, ani serwer do gracza
         if (event.getSource() instanceof ServerConnection) {
             ServerConnection server = (ServerConnection) event.getSource();
-            core.answer(event.getData(), server.getPlayer().getUsername(), server.getServerInfo().getName(),
+            core.answer(event.getData(), server.getPlayer().getUniqueId(), server.getPlayer().getUsername(),
+                    server.getPlayer().isOnlineMode(), server.getServerInfo().getName(),
                     raw -> server.sendPluginMessage(CHANNEL, raw));
         }
     }

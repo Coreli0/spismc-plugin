@@ -13,6 +13,7 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.util.Collection;
+import java.util.UUID;
 
 /**
  * Klient API SpisMC. Używa tylko tego, co jest w każdej Javie od 8 w górę.
@@ -20,6 +21,7 @@ import java.util.Collection;
  */
 final class Api {
     private static final int MAX_BODY = 64 << 10;
+    private static final String LINK = "/plugin/v1/link";
 
     private final String base;
     private final String token;
@@ -76,6 +78,30 @@ final class Api {
         return new Answer(kind, number(o, "votedAt"), number(o, "next") - now(), text(o, "voteUrl"));
     }
 
+    /** Prosi o kod do logowania na stronie. Tylko dla gracza, którego sesję sprawdził Mojang. */
+    LinkCode link(UUID player, String nick) throws IOException {
+        JsonObject body = new JsonObject();
+        body.addProperty("uuid", player.toString());
+        body.addProperty("nick", nick);
+        body.addProperty("premium", true);
+        JsonObject o = call("POST", LINK, body.toString());
+        String result = text(o, "result");
+        switch (result) {
+            case "code":
+                return new LinkCode(LinkCode.Result.CODE, text(o, "code"), text(o, "url"));
+            case "not_premium":
+                return LinkCode.of(LinkCode.Result.NOT_PREMIUM);
+            case "bedrock":
+                return LinkCode.of(LinkCode.Result.BEDROCK);
+            case "bad_player":
+                return LinkCode.of(LinkCode.Result.BAD_PLAYER);
+            case "not_approved":
+                return LinkCode.of(LinkCode.Result.NOT_APPROVED);
+            default:
+                throw new IOException("nieznana odpowiedź: " + result);
+        }
+    }
+
     /** Odsyła stronie porty, które przyszły w jej pingach. Zwraca ok, waiting albo coś innego. */
     String verify(Collection<Integer> ports) throws IOException {
         JsonArray list = new JsonArray();
@@ -83,6 +109,16 @@ final class Api {
         JsonObject body = new JsonObject();
         body.add("ports", list);
         return text(call("POST", "/plugin/v1/verify", body.toString()), "result");
+    }
+
+    /** Podaje stronie, jak gracz teraz wygląda. Gdy ma zapisane coś innego, pobierze nowe dane z Mojanga. */
+    void refresh(UUID player, String nick, Look look) throws IOException {
+        JsonObject body = new JsonObject();
+        body.addProperty("uuid", player.toString());
+        body.addProperty("nick", nick);
+        body.addProperty("skin", look.skin);
+        body.addProperty("cape", look.cape);
+        call("POST", "/plugin/v1/refresh", body.toString());
     }
 
     PlayerInfo player(String nick) throws IOException {
@@ -116,7 +152,8 @@ final class Api {
                 clockOffset = c.getDate() / 1000 - System.currentTimeMillis() / 1000;
             }
             if (debug != null) {
-                debug.info("[debug] " + method + " " + path + (body == null ? "" : " " + body) + " -> " + code + " " + text.trim());
+                debug.info("[debug] " + method + " " + path + (body == null ? "" : " " + body) + " -> " + code + " "
+                        + (path.equals(LINK) && code == 200 ? "(ukryte, bo może tu być kod do logowania)" : text.trim()));
             }
             JsonObject json = parse(text);
             if (code == 401 && json != null && "unknown_token".equals(text(json, "code"))) {

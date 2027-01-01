@@ -33,6 +33,14 @@ class ConfigTest {
     }
 
     @Test
+    void codeIsVisibleAndClickable() throws IOException {
+        // "link" to tekst z próbnej wersji, w której kod był ukryty. Ma nie wrócić ze starego pliku.
+        Text text = Text.parse(with("messages: {link: Najedź}").settings.message("code").replace("%code%", "ABCD-EFGH").replace("%link%", "https://spismc.pl/logowanie#kod=ABCDEFGH"));
+        assertTrue(text.legacy(false).replaceAll("§.", "").contains("Twój kod: ABCD-EFGH."), text.legacy(false));
+        assertTrue(text.json(true).contains("#kod=ABCDEFGH"), text.json(true));
+    }
+
+    @Test
     void missingEntriesHaveDefaults() throws IOException {
         Config c = with("messages:\n  redeemed: Brawo\n");
         assertEquals("Brawo", c.settings.message("redeemed"));

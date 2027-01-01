@@ -8,6 +8,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Collection;
 import java.util.Locale;
+import java.util.UUID;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ScheduledExecutorService;
@@ -26,7 +27,9 @@ import java.util.regex.Pattern;
 public final class Core {
     /** Taki sam nick przyjmuje strona. Kropka: gracze Bedrock przez Geyser. */
     private static final Pattern NICK = Pattern.compile("\\.?[A-Za-z0-9_]{3,16}");
+    private static final long LOOKS_PAUSE = TimeUnit.MINUTES.toMillis(5);
     private static final long WAIT_FOR_SITE = TimeUnit.HOURS.toMillis(1);
+    private static final int MOJANG_CACHE = 20;     // sekundy, tyle Mojang może jeszcze podawać stary skin
     private static final int LOOKUPS_PER_MINUTE = 300; // reszta limitu API zostaje na nagrody
 
     public final Path dir;
@@ -48,6 +51,8 @@ public final class Core {
     private long warnedAt;
     /** Do kiedy nie pytamy o graczy, bo strona nie zna tokenu. */
     private volatile long lookupsPausedUntil;
+    /** Do kiedy nie zgłaszamy skinów, bo strona ich teraz nie przyjmuje. */
+    private volatile long looksPausedUntil;
     private long lookupMinute;
     private int lookups;
 
@@ -107,6 +112,7 @@ public final class Core {
     private void use(Token t) {
         linked = false;
         lookupsPausedUntil = 0;
+        looksPausedUntil = 0;
         waitUntil = System.currentTimeMillis() + WAIT_FOR_SITE;
         api = t == null ? null : new Api(config.api, t.value, version, config.debug ? log : null);
         if (t != null) {
@@ -230,12 +236,43 @@ public final class Core {
             linked = true;
             return answer;
         } catch (Api.UnknownToken e) {
-            warn("Strona nie zna jeszcze tokenu z pliku " + tokenFile().toAbsolutePath() + ". Wklej go w panelu na spismc.pl, gdy dodajesz serwer.");
+            warnUnknownToken();
             return Answer.of(Answer.Result.UNKNOWN_TOKEN);
         } catch (IOException e) {
-            warn("Nie udało się połączyć z API: " + e.getMessage() + " (" + e.getClass().getSimpleName() + ")");
+            warnFailed(e);
             return Answer.of(Answer.Result.ERROR);
         }
+    }
+
+    /**
+     * Prosi o kod, którym gracz zaloguje się na stronie. Czeka na sieć.
+     *
+     * @param premium czy Mojang potwierdził sesję tego gracza. Sam nick to za mało, bo na serwerze
+     *                bez premium każdy może wpisać cudzy.
+     */
+    public LinkCode link(UUID player, String nick, boolean premium) {
+        if (!premium) {
+            return LinkCode.of(LinkCode.Result.NOT_PREMIUM);
+        }
+        try {
+            LinkCode code = ready().link(player, nick);
+            linked = true;
+            return code;
+        } catch (Api.UnknownToken e) {
+            warnUnknownToken();
+            return LinkCode.of(LinkCode.Result.UNKNOWN_TOKEN);
+        } catch (IOException e) {
+            warnFailed(e);
+            return LinkCode.of(LinkCode.Result.ERROR);
+        }
+    }
+
+    private void warnUnknownToken() {
+        warn("Strona nie zna jeszcze tokenu z pliku " + tokenFile().toAbsolutePath() + ". Wklej go w panelu na spismc.pl, gdy dodajesz serwer.");
+    }
+
+    private void warnFailed(IOException e) {
+        warn("Nie udało się połączyć z API: " + e.getMessage() + " (" + e.getClass().getSimpleName() + ")");
     }
 
     /** Dane gracza dla PlaceholderAPI albo null. Czeka na sieć. */
@@ -254,6 +291,30 @@ public final class Core {
         } catch (IOException e) {
             return null; // placeholder zostaje przy starej wartości
         }
+    }
+
+    /**
+     * Gracz wszedł do gry. Strona porówna jego skin, pelerynę i nick z ostatnio zapisanymi
+     * i odświeży profil, gdy coś się zmieniło.
+     *
+     * @param premium czy Mojang potwierdził sesję. Tylko tacy gracze mają profile
+     */
+    public void joined(UUID player, String nick, boolean premium, Look look) {
+        Config c = config;
+        if (!premium || look == null || c == null || c.behindProxy || api == null) {
+            return; // za proxy skiny zgłasza proxy
+        }
+        later(() -> submit(() -> {
+            Api a = api;
+            if (a == null || System.currentTimeMillis() < looksPausedUntil || !allowLookup()) {
+                return; // strona sprawdzi go przy następnym wejściu
+            }
+            try {
+                a.refresh(player, nick, look);
+            } catch (IOException e) {
+                looksPausedUntil = System.currentTimeMillis() + LOOKS_PAUSE; // gracz o nic nie prosił, więc bez ostrzeżeń
+            }
+        }), MOJANG_CACHE);
     }
 
     private synchronized boolean allowLookup() {
@@ -279,10 +340,12 @@ public final class Core {
     /**
      * Obsługuje prośbę serwera za proxy.
      *
-     * @param nick   nick z połączenia gracza, a nie z wiadomości
+     * @param player UUID z połączenia gracza, a nie z wiadomości
+     * @param nick   nick, też z połączenia
+     * @param premium czy proxy sprawdziło sesję tego gracza w Mojangu
      * @param server nazwa serwera z ustawień proxy
      */
-    public void answer(byte[] raw, String nick, String server, Consumer<byte[]> send) {
+    public void answer(byte[] raw, UUID player, String nick, boolean premium, String server, Consumer<byte[]> send) {
         JsonObject ask = Wire.readAsk(raw);
         if (ask == null || config == null) {
             return;
@@ -298,6 +361,12 @@ public final class Core {
                 taken = submit(() -> {
                     String scope = config.oneRewardOnProxy ? "" : server.substring(0, Math.min(64, server.length()));
                     reply.add("answer", Wire.json(claim(nick, scope, Wire.text(ask, "request"))));
+                    send(reply, server, send);
+                });
+                break;
+            case "link":
+                taken = submit(() -> {
+                    reply.add("link", Wire.json(link(player, nick, premium)));
                     send(reply, server, send);
                 });
                 break;
@@ -330,8 +399,7 @@ public final class Core {
                 // nowsza wersja pluginu na serwerze
         }
         if (!taken) {
-            reply.add("answer", Wire.json(Answer.of(Answer.Result.ERROR)));
-            send(reply, server, send);
+            send(reply, server, send); // bez wyniku, czyli błąd
         }
     }
 

@@ -114,6 +114,40 @@ class CoreTest {
     }
 
     @Test
+    void linkCode() throws IOException {
+        UUID who = UUID.fromString("069a79f4-44e9-4726-a5be-fca90e38aaf5");
+        core(false, "debug: true");
+        reply = "{\"result\":\"code\",\"code\":\"ABCD-EFGH\",\"expires\":1,\"url\":\"https://spismc.pl/logowanie#kod=ABCDEFGH\"}";
+        LinkCode c = core.link(who, "Notch", true);
+        assertEquals(LinkCode.Result.CODE, c.result);
+        assertEquals("ABCD-EFGH", c.code);
+        assertEquals("https://spismc.pl/logowanie#kod=ABCDEFGH", c.url);
+        assertTrue(asked.stream().anyMatch(a -> a.equals("POST /api/plugin/v1/link Bearer " + tokenText() + " {\"uuid\":\"" + who + "\",\"nick\":\"Notch\",\"premium\":true}")), asked.toString());
+        assertTrue(logs.stream().anyMatch(l -> l.contains("/plugin/v1/link")), logs.toString());
+        assertTrue(logs.stream().filter(l -> !l.contains("/plugin/v1/info")).noneMatch(l -> l.contains("EFGH")), logs.toString()); // udawane API odpowiada na /info tym samym
+        reply = "{\"result\":\"code\",\"code\":\"<click>\",\"url\":\"\"}";
+        assertEquals(LinkCode.Result.ERROR, core.link(who, "Notch", true).result);
+        for (LinkCode.Result r : new LinkCode.Result[]{LinkCode.Result.NOT_PREMIUM, LinkCode.Result.BEDROCK, LinkCode.Result.BAD_PLAYER, LinkCode.Result.NOT_APPROVED}) {
+            reply = "{\"result\":\"" + r.name().toLowerCase() + "\"}";
+            assertEquals(r, core.link(who, "Notch", true).result);
+        }
+        code = 404;
+        reply = "{\"error\":\"nie ma\"}";
+        assertEquals(LinkCode.Result.ERROR, core.link(who, "Notch", true).result);
+        code = 401;
+        reply = "{\"code\":\"unknown_token\"}";
+        assertEquals(LinkCode.Result.UNKNOWN_TOKEN, core.link(who, "Notch", true).result);
+    }
+
+    private String tokenText() {
+        try {
+            return token();
+        } catch (IOException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    @Test
     void failuresAreErrors() throws IOException {
         core(false, "");
         for (Object[] x : new Object[][]{{200, "{\"result\":\"cos_nowego\"}"}, {200, "<html>"}, {200, "[]"}, {502, "<html>"}, {503, "{\"error\":\"baza\"}"}, {401, "{}"}, {302, ""}}) {
@@ -220,7 +254,7 @@ class CoreTest {
         reply = "{\"result\":\"already\",\"votedAt\":" + now + ",\"next\":" + (now + 500) + "}";
         BlockingQueue<byte[]> got = new LinkedBlockingQueue<>();
 
-        core.answer(link.claim(who, "abc", true), "Kubson", "survival", got::add);
+        core.answer(link.claim(who, "abc", true), who, "Kubson", true, "survival", got::add);
         ProxyLink.Reply r = link.read(got.poll(5, TimeUnit.SECONDS), who);
         assertEquals("abc", r.request);
         assertEquals(Answer.Result.ALREADY, r.answer.result);
@@ -228,13 +262,25 @@ class CoreTest {
         assertTrue(asked.toString().contains("\"scope\":\"survival\""), asked.toString());
 
         reply = "{\"votes\":5,\"votedAt\":" + now + ",\"next\":" + (now + 500) + "}";
-        core.answer(link.player(who, false), "Kubson", "survival", got::add);
+        core.answer(link.player(who, false), who, "Kubson", true, "survival", got::add);
         r = link.read(got.poll(5, TimeUnit.SECONDS), who);
         assertEquals(5, r.player.votes);
         assertTrue(Math.abs(r.player.next - now - 500) < 5);
 
+        reply = "{\"result\":\"code\",\"code\":\"ABCD-EFGH\",\"url\":\"https://spismc.pl/logowanie#kod=ABCDEFGH\"}";
+        core.answer(link.link(who, "xyz", false), who, "Kubson", true, "survival", got::add);
+        r = link.read(got.poll(5, TimeUnit.SECONDS), who);
+        assertEquals("xyz", r.request);
+        assertEquals("ABCD-EFGH", r.link.code);
+        assertTrue(asked.toString().contains("{\"uuid\":\"" + who + "\",\"nick\":\"Kubson\",\"premium\":true}"), asked.toString());
+
+        int before = asked.size();
+        core.answer(link.link(who, "xyz", false), who, "Kubson", false, "survival", got::add);
+        assertEquals(LinkCode.Result.NOT_PREMIUM, link.read(got.poll(5, TimeUnit.SECONDS), who).link.result);
+        assertEquals(before, asked.size(), "bez premium nie pytamy strony");
+
         Files.write(dir.resolve("config.yml"), "rewards: [say nowe]".getBytes());
-        core.answer(link.reload(who), "Kubson", "survival", got::add);
+        core.answer(link.reload(who), who, "Kubson", true, "survival", got::add);
         r = link.read(got.poll(5, TimeUnit.SECONDS), who);
         assertEquals("", r.error);
         assertEquals(Collections.singletonList("say nowe"), link.settings().rewards);
@@ -244,7 +290,7 @@ class CoreTest {
     void damagedMessagesAreIgnored() throws Exception {
         core(true, "");
         for (String raw : new String[]{"", "{", "[]", "{\"v\":1,\"type\":\"claim\"}", "{\"v\":2}", "\u0000\u0001"}) {
-            core.answer(raw.getBytes(), "Kubson", "survival", x -> fail());
+            core.answer(raw.getBytes(), UUID.randomUUID(), "Kubson", true, "survival", x -> fail());
         }
     }
 
